@@ -141,210 +141,168 @@ if uploaded_file:
 
     # ==========================================
     # استخراج الأصناف
+    # يدعم GIG و Misr Insurance
     # ==========================================
 
     med_list = []
 
-    seen_numbers = set()
+    # التعرف على بداية الصنف سواء:
+    # 1- MEDICINE
+    # أو PHARMACY 1- MEDICINE
 
-    # التعرف على نوع الفاتورة
-    is_gig_invoice = (
-        "Explanation of Benefits" in full_text
-        and "Total Claimed" in full_text
+    item_start_pattern = re.compile(
+        r"^\s*(?:PHARMACY\s+)?(\d+)\s*-\s*(.*)$",
+        re.IGNORECASE
     )
 
+    # تحديد أماكن بداية الأصناف
+
+    item_positions = []
+
+    for index, line in enumerate(lines):
+
+        item_start = item_start_pattern.match(line)
+
+        if item_start:
+            item_positions.append(index)
+
 
     # ==========================================
-    # النوع الأول: فواتير GIG
+    # معالجة كل صنف بشكل منفصل
     # ==========================================
 
-    if is_gig_invoice:
+    for position, start_index in enumerate(item_positions):
 
-        # تحديد بداية كل صنف
-        item_positions = []
+        if position + 1 < len(item_positions):
 
-        for index, line in enumerate(lines):
+            end_index = item_positions[position + 1]
 
-            item_start = re.match(
-                r"^\s*(\d+)-\s*(.*)$",
-                line
+        else:
+
+            end_index = len(lines)
+
+        # تجميع كل أسطر الصنف
+        item_block = "\n".join(
+            lines[start_index:end_index]
+        )
+
+        # استخراج رقم الصنف
+        number_match = item_start_pattern.match(
+            lines[start_index]
+        )
+
+        if not number_match:
+            continue
+
+        item_number = number_match.group(1)
+
+
+        # ==========================================
+        # استخراج اسم الدواء
+        # ==========================================
+
+        name_match = re.search(
+            r"^\s*(?:PHARMACY\s+)?\d+\s*-\s*(.*?)\s*/",
+            item_block,
+            re.IGNORECASE | re.DOTALL
+        )
+
+        if not name_match:
+            continue
+
+        med_name = name_match.group(1).strip()
+
+        med_name = re.sub(
+            r"\s+",
+            " ",
+            med_name
+        )
+
+
+        qty = 0.0
+        unit_price = 0.0
+
+
+        # ==========================================
+        # النوع الأول: تنسيق GIG
+        #
+        # EGP 87.000 Box 1 87.000 Box 1 87.000
+        #
+        # Unit Price = بعد EGP
+        # Approved Qty = الرقم بعد Box الثانية
+        # ==========================================
+
+        gig_match = re.search(
+            r"EGP\s*([\d,]+\.\d+)"
+            r"\s+[A-Za-z]+\s+(\d+)"
+            r"\s+[\d,]+\.\d+"
+            r"\s+[A-Za-z]+\s+(\d+)"
+            r"\s+[\d,]+\.\d+",
+            item_block,
+            re.IGNORECASE | re.DOTALL
+        )
+
+        if gig_match:
+
+            unit_price = float(
+                gig_match.group(1).replace(",", "")
             )
 
-            if item_start:
-
-                item_positions.append(index)
-
-
-        # استخراج كل صنف حتى بداية الصنف التالي
-        for position, start_index in enumerate(item_positions):
-
-            if position + 1 < len(item_positions):
-
-                end_index = item_positions[position + 1]
-
-            else:
-
-                end_index = len(lines)
-
-            item_block = "\n".join(
-                lines[start_index:end_index]
+            qty = float(
+                gig_match.group(3)
             )
 
-            # استخراج رقم الصنف
-            number_match = re.match(
-                r"^\s*(\d+)-",
-                lines[start_index]
-            )
 
-            if not number_match:
-                continue
+        else:
 
-            item_number = number_match.group(1)
+            # ==========================================
+            # النوع الثاني: الفواتير القديمة
+            #
+            # 25.000 Box 1 EGP 25.000 1 25.000
+            #
+            # Unit Price = الرقم قبل Box
+            # Approved Qty = الرقم بعد إجمالي EGP
+            # ==========================================
 
-            if item_number in seen_numbers:
-                continue
-
-
-            # استخراج الاسم والسعر والكمية
-            gig_match = re.search(
-                r"^\s*\d+-\s*(.*?)\s*/"
-                r".*?\bEGP\s+([\d,]+\.\d+)"
-                r"\s+Box\s+(\d+)"
-                r"\s+[\d,]+\.\d+"
-                r"\s+Box\s+(\d+)"
-                r"\s+[\d,]+\.\d+",
+            old_match = re.search(
+                r"([\d,]+\.\d+)"
+                r"\s+[A-Za-z]+\s+(\d+)"
+                r"\s+EGP\s+([\d,]+\.\d+)"
+                r"\s+(\d+)\s+[\d,]+\.\d+",
                 item_block,
                 re.IGNORECASE | re.DOTALL
             )
 
-            if not gig_match:
-                continue
+            if old_match:
 
-            med_name = gig_match.group(1).strip()
-
-            unit_price = float(
-                gig_match.group(2).replace(",", "")
-            )
-
-            # الكمية المعتمدة من التأمين
-            qty = float(gig_match.group(4))
-
-            total_price = round(qty * unit_price, 2)
-
-            if qty > 0 and med_name:
-
-                seen_numbers.add(item_number)
-
-                med_list.append({
-                    "اسم الصنف": med_name,
-                    "الكمية": qty,
-                    "سعر الوحدة": unit_price,
-                    "سعر الكمية": total_price
-                })
-
-
-    # ==========================================
-    # النوع الثاني: الفواتير القديمة
-    # ==========================================
-
-    else:
-
-        for i in range(len(lines) - 1):
-
-            combined_line = (
-                lines[i].strip()
-                + " "
-                + lines[i + 1].strip()
-            )
-
-            match_number = re.search(
-                r"(\d+)-\s",
-                combined_line
-            )
-
-            if not match_number:
-                continue
-
-            num = match_number.group(1)
-
-            if num in seen_numbers:
-                continue
-
-
-            # استخراج اسم الدواء
-            match = re.search(
-                r"\d+-\s(.*?)(/|\s/\s|\s/\S)",
-                combined_line
-            )
-
-            if match:
-
-                med_name = match.group(1).strip()
-
-            else:
-
-                match_alt = re.search(
-                    r"\d+-\s(.*?)(\d+\s|EGP|Box|time|ml|MG)",
-                    combined_line
+                unit_price = float(
+                    old_match.group(1).replace(",", "")
                 )
 
-                if match_alt:
-
-                    med_name = match_alt.group(1).strip()
-
-                else:
-
-                    match_basic = re.search(
-                        r"\d+-\s(.*)",
-                        combined_line
-                    )
-
-                    if match_basic:
-                        med_name = match_basic.group(1).strip()
-
-                    else:
-                        continue
+                qty = float(
+                    old_match.group(4)
+                )
 
 
-            # استخراج الكمية والسعر بالطريقة القديمة
-            qty_match = re.search(
-                r"EGP\s+\d+\.\d+\s+(\d+)",
-                combined_line
-            )
+        # ==========================================
+        # إضافة الصنف بعد نجاح الاستخراج
+        # ==========================================
 
-            price_match = re.search(
-                r"(\d+\.\d+)\s+"
-                r"(Box|Strip|Amp|Sach|Film|Vial|Tab|"
-                r"Sachets|sachets|Cart|Orod)",
-                combined_line,
-                re.IGNORECASE
-            )
-
-            qty = (
-                float(qty_match.group(1))
-                if qty_match else 0.0
-            )
-
-            unit_price = (
-                float(price_match.group(1))
-                if price_match else 0.0
-            )
+        if qty > 0 and unit_price > 0 and med_name:
 
             total_price = round(
                 qty * unit_price,
                 2
             )
 
-            if qty > 0:
+            med_list.append({
 
-                seen_numbers.add(num)
+                "اسم الصنف": med_name,
+                "الكمية": qty,
+                "سعر الوحدة": unit_price,
+                "سعر الكمية": total_price
 
-                med_list.append({
-                    "اسم الصنف": med_name,
-                    "الكمية": qty,
-                    "سعر الوحدة": unit_price,
-                    "سعر الكمية": total_price
-                })
+            })
 
 
     # ==========================================
@@ -443,6 +401,7 @@ if uploaded_file:
                         super().__init__()
 
                         # تسجيل الخطوط مرة واحدة
+
                         self.add_font(
                             "Amiri",
                             "",
@@ -456,6 +415,7 @@ if uploaded_file:
                             "Amiri-Bold.ttf",
                             uni=True
                         )
+
 
                     def header(self):
 
@@ -532,6 +492,7 @@ if uploaded_file:
 
                         self.ln(5)
 
+
                     def footer(self):
 
                         self.set_y(-20)
@@ -566,7 +527,10 @@ if uploaded_file:
                         )
 
 
+                # ==========================================
                 # إنشاء ملف PDF
+                # ==========================================
+
                 pdf = PDF()
 
                 pdf.add_page()
@@ -578,7 +542,10 @@ if uploaded_file:
                 )
 
 
+                # ==========================================
                 # بيانات العميل
+                # ==========================================
+
                 pdf.cell(
                     0,
                     10,
@@ -602,9 +569,9 @@ if uploaded_file:
                 pdf.ln(5)
 
 
-                # ==================================
+                # ==========================================
                 # جدول الإيصال
-                # ==================================
+                # ==========================================
 
                 headers = [
                     "اسم الصنف",
@@ -712,9 +679,9 @@ if uploaded_file:
                     row_count += 1
 
 
-                # ==================================
+                # ==========================================
                 # الإجمالي
-                # ==================================
+                # ==========================================
 
                 pdf.ln(5)
 
@@ -739,9 +706,9 @@ if uploaded_file:
                 )
 
 
-                # ==================================
+                # ==========================================
                 # تجهيز الملف للتحميل
-                # ==================================
+                # ==========================================
 
                 pdf_output = pdf.output(dest="S")
 
@@ -749,7 +716,9 @@ if uploaded_file:
 
                     pdf_output = pdf_output.encode("latin-1")
 
-                pdf_buffer = BytesIO(bytes(pdf_output))
+                pdf_buffer = BytesIO(
+                    bytes(pdf_output)
+                )
 
                 base_name = os.path.splitext(
                     uploaded_file.name
@@ -780,7 +749,9 @@ if uploaded_file:
         )
 
         # إظهار النص المستخرج للمساعدة في اكتشاف المشكلة
+
         with st.expander("عرض النص المستخرج من الفاتورة"):
 
             st.text(full_text)
+
 
