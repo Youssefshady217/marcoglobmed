@@ -560,7 +560,7 @@ if uploaded_file:
                 if re.search(r'[\u0600-\u06FF]', client_name):
                     client_name = client_name[::-1]
                     # تشكيل النص العربي واتجاهه
-                    client_name = reshape_arabic(client_name)
+                    
 
                 # معالجة الاسم والعبارة بشكل منفصل
                 pdf.cell(0, 10,reshape_arabic("اسم العميل: " + client_name) ,ln=1,align="R")
