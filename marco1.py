@@ -563,8 +563,8 @@ if uploaded_file:
                     client_name = reshape_arabic(client_name)
 
                 # معالجة الاسم والعبارة بشكل منفصل
-                pdf.cell(0, 10,reshape_arabic("اسم العميل:"),ln=1,align="R")
-                pdf.cell(0, 10,client_name,ln=1,align="R")
+                pdf.cell(0, 10,reshape_arabic("اسم العميل:")+ client_name ,ln=1,align="R")
+                
 
                 pdf.cell(
                     0,
