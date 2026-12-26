@@ -29,7 +29,9 @@ VALID_PASSWORD = "1122"
 
 
 def reshape_arabic(text):
-    return get_display(arabic_reshaper.reshape(str(text)))
+    text = str(text)
+    reshaped_text = arabic_reshaper.reshape(text)
+    return get_display(reshaped_text)
 
 
 # ==========================================
