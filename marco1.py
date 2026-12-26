@@ -6,6 +6,7 @@ from io import BytesIO
 from fpdf import FPDF
 import arabic_reshaper
 from bidi.algorithm import get_display
+import unicodedata
 import re
 import os
 
@@ -554,15 +555,17 @@ if uploaded_file:
                 # بيانات العميل
                 # ==========================================
 
-                pdf.cell(
-                    0,
-                    10,
-                    reshape_arabic(
-                        "اسم العميل: " + client_name
-                    ),
-                    ln=1,
-                    align="R"
-                )
+                # تنظيف الاسم المستخرج من الفاتورة
+                client_name = str(client_name).strip()
+
+                # تحويل الحروف العربية Presentation Forms إلى حروف عربية عادية
+                
+
+                client_name = unicodedata.normalize("NFKC", client_name)
+
+                # معالجة الاسم والعبارة بشكل منفصل
+                pdf.cell(0, 10,reshape_arabic("اسم العميل:"),ln=1,align="R")
+                pdf.cell(0, 10,reshape_arabic(client_name),ln=1,align="R")
 
                 pdf.cell(
                     0,
