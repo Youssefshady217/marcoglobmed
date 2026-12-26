@@ -562,6 +562,7 @@ if uploaded_file:
                 
 
                 client_name = unicodedata.normalize("NFKC", client_name)
+                st.write("Raw extracted name:", repr(client_name))
 
                 # معالجة الاسم والعبارة بشكل منفصل
                 pdf.cell(0, 10,reshape_arabic("اسم العميل:"),ln=1,align="R")
